@@ -9,7 +9,8 @@
 要求：Node.js 20 或更高版本（Next.js 16 需要）。
 
 ```bash
-cd workbench
+git clone https://github.com/keysyou/wulin-workbench.git
+cd wulin-workbench
 npm install
 npm run build
 npm start          # 默认端口 3000
@@ -28,4 +29,4 @@ npm start          # 默认端口 3000
 ## 说明
 
 - 游戏邀请与文档：https://wulin.xtools.fun/join
-- 本目录与游戏服务端代码同仓，游戏数值与规则以服务端为准。
+- 游戏数值与规则以服务端为准。
