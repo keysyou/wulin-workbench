@@ -6,7 +6,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "offline": "node scripts/offline.mjs",
+    "portable": "node scripts/offline.mjs --portable",
+    "test": "node --import tsx --test src/app/demo.test.mjs tests/server.test.cjs",
+    "test:offline": "node tests/offline-smoke.mjs",
+    "test:live": "node tests/live-smoke.mjs"
   },
   "dependencies": {
     "@fontsource/noto-serif-sc": "^5.3.2",
@@ -15,7 +20,8 @@
     "next": "16.4.6",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "undici": "^6.29.2"
+    "undici": "^6.29.2",
+    "@fontsource/ma-shan-zheng": "^5.3.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.1.17",
@@ -26,6 +32,9 @@
     "eslint-config-next": "16.4.6",
     "postcss": "8.5.23",
     "tailwindcss": "4.1.17",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16",
+    "playwright-core": "^1.66.0"
   }
 }
