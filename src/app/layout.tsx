@@ -1,4 +1,5 @@
 import "@fontsource/noto-serif-sc/600.css";
+import "@fontsource/ma-shan-zheng/400.css";
 import "./globals.css";
 export const metadata = {
   title: "死亡武林 · 江湖行",

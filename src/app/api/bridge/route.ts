@@ -1,23 +1,62 @@
 import { lookup } from "node:dns/promises";
 import ip from "ipaddr.js";
 import { Agent, fetch } from "undici";
+import { BridgeError, readRequest, readResponse } from "./protocol";
+
 export const runtime = "nodejs";
-export async function POST(req: Request) {
-  let agent: Agent | undefined;
+
+function reply(value: unknown, status = 200) {
+  return Response.json(value, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function publicEndpoint(url: string) {
+  const invalid = new BridgeError("请使用标准 HTTPS 公网地址");
+  let target: URL;
   try {
-    if (!req.headers.get("content-type")?.startsWith("application/json"))
-      throw Error("请求格式错误");
-    const { url, key, body, model, session, protocol } = await req.json();
-    const target = new URL(url);
-    if (
-      target.protocol !== "https:" ||
-      target.username ||
-      target.password ||
-      target.port
-    )
-      throw Error("请使用标准 HTTPS 公网地址");
+    target = new URL(url);
+  } catch {
+    throw invalid;
+  }
+  if (
+    target.protocol !== "https:" ||
+    target.username ||
+    target.password ||
+    target.port ||
+    target.hash ||
+    target.hostname.includes(":") ||
+    /(^|\.)(localhost|local|internal)\.?$/i.test(target.hostname)
+  )
+    throw invalid;
+  return target;
+}
+
+export async function POST(req: Request) {
+  // NEXT_PUBLIC_* is inlined at build time. Also honor a launch-time override.
+  const env = process.env;
+  if (
+    process.env.NEXT_PUBLIC_DEMO_ONLY === "1" ||
+    env.NEXT_PUBLIC_DEMO_ONLY === "1"
+  ) {
+    return reply({ error: "试玩模式不连接外部服务" }, 403);
+  }
+  let agent: Agent | undefined;
+  let signal: AbortSignal | undefined;
+  try {
+    const { url, key, body, model, session, protocol } = await readRequest(req);
+    const target = publicEndpoint(url);
+    signal = AbortSignal.any([
+      req.signal,
+      AbortSignal.timeout(model ? 60_000 : 22_000),
+    ]);
+    signal.throwIfAborted();
+    // Pin the checked address for this request, retaining the original hostname
+    // for TLS verification. Never follow a redirect with the user's bearer key.
     const { address, family } = await lookup(target.hostname, { family: 4 });
-    if (ip.parse(address).range() !== "unicast") throw Error("仅支持公网服务");
+    if (ip.parse(address).range() !== "unicast")
+      throw new BridgeError("仅支持公网服务");
     agent = new Agent({
       connect: {
         autoSelectFamily: false,
@@ -42,51 +81,19 @@ export async function POST(req: Request) {
       body: JSON.stringify(body),
       redirect: "error",
       dispatcher: agent,
-      signal: AbortSignal.timeout(model ? 60000 : 22000),
+      signal,
     });
-    if (!response.ok)
-      throw Error(
-        `服务返回 HTTP ${response.status}，请检查地址、密钥或服务状态`,
-      );
-    let data,
-      raw = "";
-    const decoder = new TextDecoder();
-    const stream = response.headers
-      .get("content-type")
-      ?.includes("text/event-stream");
-    if (response.body)
-      for await (const chunk of response.body) {
-        raw += decoder.decode(chunk, { stream: true });
-        if (raw.length > 3000000) throw Error("响应过长");
-        if (stream) {
-          for (const part of raw.split(/\r?\n\r?\n/)) {
-            try {
-              const item = JSON.parse(
-                part
-                  .split(/\r?\n/)
-                  .filter((x) => x.startsWith("data:"))
-                  .map((x) => x.slice(5))
-                  .join("\n"),
-              );
-              if (item.id === body.id) data = item;
-            } catch {}
-          }
-          if (data) break;
-        }
-      }
-    if (!stream && raw) data = JSON.parse(raw);
-    if (data?.error) throw Error(data.error.message || "远端调用失败");
-    if (body.id && !data) throw Error("未收到 MCP 回执");
-    return Response.json({
+    const data = await readResponse(response, model, body.id);
+    return reply({
       data,
-      session: response.headers.get("mcp-session-id"),
+      session: model ? null : response.headers.get("mcp-session-id"),
     });
-  } catch (e) {
-    return Response.json(
-      { error: e instanceof Error ? e.message : "连接失败" },
-      { status: 400 },
-    );
+  } catch (error) {
+    if (error instanceof BridgeError)
+      return reply({ error: error.message }, error.status);
+    if (signal?.aborted) return reply({ error: "请求超时或已取消" }, 504);
+    return reply({ error: "连接失败，请检查服务地址与网络状态" }, 502);
   } finally {
-    await agent?.destroy();
+    await agent?.destroy().catch(() => {});
   }
 }
